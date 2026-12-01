@@ -69,7 +69,7 @@ function parseSelection(value: unknown): Selection | null {
 
   const options: Partial<Record<AddOnId, number>> = {};
   for (const [id, value] of Object.entries(addOns)) {
-    if (!Object.hasOwn(ADD_ONS, id)) return null;
+    if (!Object.prototype.hasOwnProperty.call(ADD_ONS, id)) return null;
     const key = id as AddOnId;
     const item = ADD_ONS[key];
     if (!item.types.includes(type) || !isQuantity(value, 1, item.limit)) return null;

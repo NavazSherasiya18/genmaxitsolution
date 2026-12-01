@@ -1,10 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { X, CheckCircle, ArrowRight, ShieldCheck, Sparkles, AlertCircle, Target } from 'lucide-react';
 import confetti from 'canvas-confetti';
+import { SubmissionHoneypot } from './SubmissionHoneypot';
+import { FORM_LIMITS, SUBMISSION_SUCCESS, isLeadEmail, isLeadPhone, isLeadWebsite } from '../../config/formConfig';
+import { useFormSubmission } from '../../hooks/useFormSubmission';
 
 interface FreeAuditModalProps {
   isOpen: boolean;
   onClose: () => void;
+  planId?: string;
   defaultService?: string;
 }
 
@@ -229,6 +233,7 @@ export const FreeAuditModal: React.FC<FreeAuditModalProps> = ({
   isOpen,
   onClose,
   defaultService = 'eCommerce SEO',
+  planId = '',
 }) => {
   const initialKey = findServiceKey(defaultService);
   const [selectedServiceKey, setSelectedServiceKey] = useState<string>(initialKey);
@@ -242,24 +247,18 @@ export const FreeAuditModal: React.FC<FreeAuditModalProps> = ({
     targetGoal: SERVICE_GOALS_MAP[initialKey]?.goals[0] || 'Rank High-Intent Category & Product Pages',
   });
 
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isSubmitted, setIsSubmitted] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
+  const { submit, isSubmitting, submissionError, clearSubmissionError } = useFormSubmission('freeAudit');
+  const [submitted, setSubmitted] = useState<typeof formData | null>(null);
+  const [validationError, setValidationError] = useState('');
+  const errorMsg = validationError || submissionError;
 
-  // Whenever modal opens or defaultService changes, synchronize state
+  // Preserve an unfinished draft when reopening the same audit.
   useEffect(() => {
-    if (isOpen) {
-      const key = findServiceKey(defaultService);
-      setSelectedServiceKey(key);
-      const service = SERVICE_GOALS_MAP[key];
-      setFormData((prev) => ({
-        ...prev,
-        serviceInterest: service?.label || defaultService,
-        targetGoal: service?.goals[0] || 'Rank High-Intent Category & Product Pages',
-      }));
-      setErrorMsg('');
-    }
-  }, [isOpen, defaultService]);
+    const key = findServiceKey(defaultService);
+    const service = SERVICE_GOALS_MAP[key];
+    setSelectedServiceKey(key);
+    setFormData((prev) => ({ ...prev, serviceInterest: service.label, targetGoal: service.goals[0] }));
+  }, [defaultService, planId]);
 
   // Dynamic Service Focus Change Handler
   const handleServiceChange = (newServiceKey: string) => {
@@ -279,59 +278,62 @@ export const FreeAuditModal: React.FC<FreeAuditModalProps> = ({
 
   const currentGoals = SERVICE_GOALS_MAP[selectedServiceKey]?.goals || [];
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setErrorMsg('');
+    clearSubmissionError();
+    setValidationError('');
 
-    // Form validation
-    if (!formData.websiteUrl.trim()) {
-      setErrorMsg('Please enter your website URL or business domain.');
+    if (!isLeadWebsite(formData.websiteUrl.trim())) {
+      setValidationError('Please enter a valid website URL or business domain.');
       return;
     }
     if (!formData.fullName.trim()) {
-      setErrorMsg('Please enter your name.');
+      setValidationError('Please enter your name.');
       return;
     }
-    if (!formData.email.trim() || !formData.email.includes('@')) {
-      setErrorMsg('Please enter a valid work or personal email address.');
+    if (!isLeadEmail(formData.email.trim())) {
+      setValidationError('Please enter a valid work or personal email address.');
       return;
     }
-    if (!formData.phone.trim()) {
-      setErrorMsg('Please provide a contact phone or WhatsApp number.');
+    if (!isLeadPhone(formData.phone.trim())) {
+      setValidationError('Please enter a phone or WhatsApp number with 7 to 15 digits.');
       return;
     }
 
-    setIsSubmitting(true);
-
-    // Simulate real submission
-    setTimeout(() => {
-      setIsSubmitting(false);
-      setIsSubmitted(true);
-      try {
-        confetti({
-          particleCount: 80,
-          spread: 70,
-          origin: { y: 0.6 },
-          colors: ['#6366F1', '#22D3EE', '#A78BFA'],
-        });
-      } catch {
-        // Fallback gracefully
-      }
-    }, 900);
+    if (!currentGoals.includes(formData.targetGoal)) {
+      setValidationError('Please choose a goal for your selected service.');
+      return;
+    }
+    if (!await submit(e.currentTarget, { ...formData, planId })) return;
+    setSubmitted(formData);
+    const service = SERVICE_GOALS_MAP[initialKey];
+    setSelectedServiceKey(initialKey);
+    setFormData({ websiteUrl: '', fullName: '', email: '', phone: '', serviceInterest: service.label, targetGoal: service.goals[0] });
+    try {
+      confetti({
+        particleCount: 80,
+        spread: 70,
+        origin: { y: 0.6 },
+        colors: ['#6366F1', '#22D3EE', '#A78BFA'],
+      });
+    } catch {
+      // The receipt is independent of the visual effect.
+    }
   };
 
-  const handleReset = () => {
-    setIsSubmitted(false);
+  const handleClose = () => {
+    if (isSubmitting) return;
+    setSubmitted(null);
     onClose();
   };
 
   return (
     <div 
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 dark:bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
-      onClick={onClose}
+      onClick={handleClose}
     >
       <div 
-        className="genmax-card relative w-full max-w-lg overflow-hidden rounded-2xl p-6 sm:p-8"
+        className="genmax-card relative max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl p-6 sm:p-8"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Ambient Top Glow */}
@@ -339,14 +341,15 @@ export const FreeAuditModal: React.FC<FreeAuditModalProps> = ({
 
         {/* Close Button */}
         <button
-          onClick={onClose}
+          onClick={handleClose}
+          disabled={isSubmitting}
           className="absolute top-4 right-4 p-2 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors cursor-pointer"
           aria-label="Close modal"
         >
           <X className="w-5 h-5" />
         </button>
 
-        {isSubmitted ? (
+        {submitted ? (
           <div className="py-6 text-center">
             <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-emerald-50 dark:bg-cyan-500/10 border border-emerald-200 dark:border-cyan-500/30 flex items-center justify-center text-emerald-600 dark:text-cyan-400">
               <CheckCircle className="w-9 h-9" />
@@ -354,23 +357,22 @@ export const FreeAuditModal: React.FC<FreeAuditModalProps> = ({
             <h3 className="text-2xl font-bold font-heading text-slate-900 dark:text-white mb-2">
               Audit Request Received
             </h3>
-            <p className="text-sm text-slate-600 dark:text-slate-300 mb-6 leading-relaxed">
-              Thank you, <strong className="text-slate-900 dark:text-white">{formData.fullName}</strong>. Our Senior Technical SEO & Engineering team has queued{' '}
-              <span className="text-indigo-600 dark:text-cyan-400 font-medium">{formData.websiteUrl}</span> for an in-depth diagnostic audit. We will deliver your bespoke PDF report and recommendations within 2 business hours.
+            <p role="status" className="text-sm text-slate-600 dark:text-slate-300 mb-6 leading-relaxed">
+              {SUBMISSION_SUCCESS}
             </p>
 
             <div className="genmax-card genmax-card-soft p-4 rounded-xl text-left mb-6 space-y-2 text-xs text-slate-600 dark:text-slate-400">
               <div className="flex justify-between">
                 <span>Primary Service:</span>
-                <span className="text-slate-900 dark:text-slate-200 font-medium">{formData.serviceInterest}</span>
+                <span className="text-slate-900 dark:text-slate-200 font-medium">{submitted.serviceInterest}</span>
               </div>
               <div className="flex justify-between">
                 <span>Top Target Goal:</span>
-                <span className="text-indigo-600 dark:text-cyan-400 font-medium">{formData.targetGoal}</span>
+                <span className="text-indigo-600 dark:text-cyan-400 font-medium">{submitted.targetGoal}</span>
               </div>
               <div className="flex justify-between">
                 <span>Contact Email:</span>
-                <span className="text-slate-900 dark:text-slate-200 font-medium">{formData.email}</span>
+                <span className="text-slate-900 dark:text-slate-200 font-medium break-all">{submitted.email}</span>
               </div>
               <div className="flex justify-between">
                 <span>Target SLA:</span>
@@ -379,7 +381,7 @@ export const FreeAuditModal: React.FC<FreeAuditModalProps> = ({
             </div>
 
             <button
-              onClick={handleReset}
+              onClick={handleClose}
               className="w-full py-3 px-6 text-sm font-semibold rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 text-white hover:opacity-95 transition-opacity cursor-pointer"
             >
               Done & Return to Site
@@ -401,13 +403,14 @@ export const FreeAuditModal: React.FC<FreeAuditModalProps> = ({
             </div>
 
             {errorMsg && (
-              <div className="mb-4 p-3 rounded-lg bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs flex items-center gap-2">
+              <div role="alert" className="mb-4 p-3 rounded-lg bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{errorMsg}</span>
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} className="space-y-4" aria-busy={isSubmitting}>
+              <SubmissionHoneypot />
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Website URL / Domain *
@@ -415,6 +418,8 @@ export const FreeAuditModal: React.FC<FreeAuditModalProps> = ({
                 <input
                   type="text"
                   required
+                  disabled={isSubmitting}
+                  maxLength={FORM_LIMITS.websiteUrl}
                   placeholder="e.g. yourcompany.com"
                   value={formData.websiteUrl}
                   onChange={(e) => setFormData({ ...formData, websiteUrl: e.target.value })}
@@ -430,6 +435,8 @@ export const FreeAuditModal: React.FC<FreeAuditModalProps> = ({
                   <input
                     type="text"
                     required
+                    disabled={isSubmitting}
+                    maxLength={FORM_LIMITS.name}
                     placeholder="Full Name"
                     value={formData.fullName}
                     onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
@@ -443,6 +450,8 @@ export const FreeAuditModal: React.FC<FreeAuditModalProps> = ({
                   <input
                     type="tel"
                     required
+                    disabled={isSubmitting}
+                    maxLength={FORM_LIMITS.phone}
                     placeholder="+91 99383 07637"
                     value={formData.phone}
                     onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
@@ -458,6 +467,8 @@ export const FreeAuditModal: React.FC<FreeAuditModalProps> = ({
                 <input
                   type="email"
                   required
+                  disabled={isSubmitting}
+                  maxLength={FORM_LIMITS.email}
                   placeholder="name@company.com"
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
@@ -472,6 +483,7 @@ export const FreeAuditModal: React.FC<FreeAuditModalProps> = ({
                     Primary Service Focus
                   </label>
                   <select
+                    disabled={isSubmitting}
                     value={selectedServiceKey}
                     onChange={(e) => handleServiceChange(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/90 border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 dark:focus:border-cyan-400 transition-colors cursor-pointer"
@@ -495,6 +507,7 @@ export const FreeAuditModal: React.FC<FreeAuditModalProps> = ({
                     </span>
                   </div>
                   <select
+                    disabled={isSubmitting}
                     value={formData.targetGoal}
                     onChange={(e) => setFormData({ ...formData, targetGoal: e.target.value })}
                     className="w-full px-3.5 py-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/90 border border-indigo-200 dark:border-indigo-500/40 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 dark:focus:border-cyan-400 transition-colors cursor-pointer shadow-2xs"
@@ -515,7 +528,7 @@ export const FreeAuditModal: React.FC<FreeAuditModalProps> = ({
                   className="w-full py-3 px-6 rounded-xl genmax-action text-white font-semibold text-sm hover:opacity-95 active:scale-[0.99] transition-all flex items-center justify-center gap-2 shadow-lg shadow-indigo-500/25 disabled:opacity-50 cursor-pointer"
                 >
                   {isSubmitting ? (
-                    <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    <div role="status" aria-label="Submitting audit request" className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                   ) : (
                     <>
                       <span>Generate My Free Audit Report</span>

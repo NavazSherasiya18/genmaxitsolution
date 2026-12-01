@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CheckCircle2, LoaderCircle, X } from 'lucide-react';
 import { TIMELINES, type Currency, type Selection } from '../../data/websitePricing';
-import { CONTACT_LIMITS, QUOTE_API, validateContact, type ContactErrors, type QuoteContact } from '../../utils/websiteQuote';
+import { CONTACT_LIMITS, validateContact, type ContactErrors, type QuoteContact } from '../../utils/websiteQuote';
+import { useFormSubmission } from '../../hooks/useFormSubmission';
+import { SubmissionHoneypot } from '../ui/SubmissionHoneypot';
 import { EstimateSummary, inputStyle, primaryButton } from './EstimateSummary';
 
 const fields = [
@@ -21,13 +23,10 @@ export function WebsiteQuoteDialog({ selection, currency, budget, timeline, onCl
 }) {
   const modal = useRef<HTMLDialogElement>(null);
   const statusRef = useRef<HTMLDivElement>(null);
-  const request = useRef<{ snapshot: string; id: string } | null>(null);
-  const busy = useRef(false);
   const id = useId();
   const [contact, setContact] = useState<QuoteContact>({ name: '', company: '', email: '', phone: '', country: '', budget, timeline, requirements: '' });
   const [errors, setErrors] = useState<ContactErrors>({});
-  const [submitting, setSubmitting] = useState(false);
-  const [message, setMessage] = useState('');
+  const { submit, isSubmitting: submitting, submissionError: message, clearSubmissionError } = useFormSubmission('websiteQuote');
   const [receipt, setReceipt] = useState('');
 
   useEffect(() => {
@@ -46,15 +45,15 @@ export function WebsiteQuoteDialog({ selection, currency, budget, timeline, onCl
   }
 
   function close() {
-    if (busy.current) return;
+    if (submitting) return;
     modal.current?.close();
     onClose();
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy.current) return;
-    setMessage('');
+    if (submitting) return;
+    clearSubmissionError();
 
     const normalized = Object.fromEntries(Object.entries(contact).map(([key, value]) => [key, value.trim()])) as QuoteContact;
     const problems = validateContact(normalized);
@@ -65,31 +64,8 @@ export function WebsiteQuoteDialog({ selection, currency, budget, timeline, onCl
       return;
     }
 
-    busy.current = true;
-    setSubmitting(true);
-    try {
-      const snapshot = JSON.stringify(normalized);
-      if (request.current?.snapshot !== snapshot) request.current = { snapshot, id: crypto.randomUUID() };
-      const quoteId = request.current.id;
-      const response = await fetch(QUOTE_API, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: quoteId, currency, selection, contact: normalized }),
-        signal: AbortSignal.timeout(15_000),
-      });
-      const result = await response.json().catch(() => null);
-      if (response.ok && result?.ok === true && result.id === quoteId) {
-        setReceipt(quoteId);
-      } else {
-        if (result?.fields) setErrors(result.fields);
-        setMessage(typeof result?.error === 'string' ? result.error : 'Your request could not be confirmed. Please try again.');
-      }
-    } catch {
-      setMessage('Your request could not be confirmed. Please check your connection and try again.');
-    } finally {
-      busy.current = false;
-      setSubmitting(false);
-    }
+    const submissionId = await submit(event.currentTarget, { ...normalized, currency, selection: JSON.stringify(selection) });
+    if (submissionId) setReceipt(submissionId);
   }
 
   function fieldError(field: keyof QuoteContact) {
@@ -120,7 +96,8 @@ export function WebsiteQuoteDialog({ selection, currency, budget, timeline, onCl
         </div>
       ) : (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-          <form noValidate onSubmit={submit} className="min-w-0 space-y-4" aria-busy={submitting}>
+          <form noValidate onSubmit={handleSubmit} className="min-w-0 space-y-4" aria-busy={submitting}>
+            <SubmissionHoneypot />
             <fieldset disabled={submitting} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {fields.map((field) => (
                 <label key={field.id} className="grid gap-1.5 text-sm font-medium">

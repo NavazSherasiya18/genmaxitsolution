@@ -23,9 +23,12 @@ import { AnimatedCounter } from '../components/animations/AnimatedCounter';
 import { TechStackTabs } from '../components/sections/TechStackTabs';
 import { ScrollReveal } from '../components/animations/ScrollReveal';
 import { GoogleMapsSection } from '../components/maps/GoogleMapsSection';
+import { SubmissionHoneypot } from '../components/ui/SubmissionHoneypot';
+import { FORM_LIMITS, SUBMISSION_SUCCESS, isLeadEmail, isLeadWebsite } from '../config/formConfig';
+import { useFormSubmission } from '../hooks/useFormSubmission';
 
 interface HomePageProps {
-  onOpenAudit: (serviceName?: string) => void;
+  onOpenAudit: (serviceName?: string, planId?: string) => void;
 }
 
 const commitmentIcons: Record<string, typeof Headphones> = {
@@ -45,12 +48,26 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenAudit }) => {
   const [quickAuditUrl, setQuickAuditUrl] = useState('');
   const [quickAuditEmail, setQuickAuditEmail] = useState('');
   const [quickAuditSuccess, setQuickAuditSuccess] = useState(false);
+  const [quickAuditValidation, setQuickAuditValidation] = useState('');
+  const { submit, isSubmitting, submissionError, clearSubmissionError } = useFormSubmission('quickAudit');
+  const quickAuditError = quickAuditValidation || submissionError;
 
-  const handleQuickAudit = (e: React.FormEvent) => {
+  const handleQuickAudit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (quickAuditUrl && quickAuditEmail) {
-      setQuickAuditSuccess(true);
+    clearSubmissionError();
+    setQuickAuditValidation('');
+    if (!isLeadWebsite(quickAuditUrl.trim())) {
+      setQuickAuditValidation('Enter a valid website URL or domain.');
+      return;
     }
+    if (!isLeadEmail(quickAuditEmail.trim())) {
+      setQuickAuditValidation('Enter a valid business email address.');
+      return;
+    }
+    if (!await submit(e.currentTarget, { websiteUrl: quickAuditUrl, email: quickAuditEmail })) return;
+    setQuickAuditUrl('');
+    setQuickAuditEmail('');
+    setQuickAuditSuccess(true);
   };
 
   return (
@@ -305,7 +322,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenAudit }) => {
                   </div>
 
                   <button
-                    onClick={() => onOpenAudit()}
+                    onClick={() => onOpenAudit(undefined, plan.id)}
                     className={`w-full py-3.5 px-6 rounded-xl font-semibold text-xs tracking-wider uppercase transition-all cursor-pointer ${
                       plan.popular
                         ? 'genmax-action text-white hover:opacity-95 shadow-md'
@@ -352,8 +369,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenAudit }) => {
                 <div className="p-6 rounded-2xl bg-cyan-50 dark:bg-cyan-500/10 border border-cyan-200 dark:border-cyan-500/30 text-center space-y-3">
                   <CheckCircle2 className="w-12 h-12 text-cyan-600 dark:text-cyan-400 mx-auto" />
                   <h3 className="text-xl font-bold font-heading text-slate-900 dark:text-white">Diagnostic Queued Successfully</h3>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 max-w-md mx-auto">
-                    We are analyzing <strong className="text-indigo-600 dark:text-cyan-400">{quickAuditUrl}</strong>. Your comprehensive audit report will be dispatched to <strong className="text-slate-900 dark:text-white">{quickAuditEmail}</strong> shortly.
+                  <p role="status" className="text-xs text-slate-600 dark:text-slate-300 max-w-md mx-auto">
+                    {SUBMISSION_SUCCESS}
                   </p>
                   <button
                     onClick={() => setQuickAuditSuccess(false)}
@@ -363,7 +380,11 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenAudit }) => {
                   </button>
                 </div>
               ) : (
-                <form onSubmit={handleQuickAudit} className="space-y-4">
+                <form onSubmit={handleQuickAudit} className="space-y-4" aria-busy={isSubmitting}>
+                  <SubmissionHoneypot />
+                  {quickAuditError && (
+                    <p role="alert" className="text-xs text-rose-700 dark:text-rose-300">{quickAuditError}</p>
+                  )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
@@ -372,6 +393,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenAudit }) => {
                       <input
                         type="text"
                         required
+                        disabled={isSubmitting}
+                        maxLength={FORM_LIMITS.websiteUrl}
                         placeholder="e.g. yourbusiness.com"
                         value={quickAuditUrl}
                         onChange={(e) => setQuickAuditUrl(e.target.value)}
@@ -385,6 +408,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenAudit }) => {
                       <input
                         type="email"
                         required
+                        disabled={isSubmitting}
+                        maxLength={FORM_LIMITS.email}
                         placeholder="you@company.com"
                         value={quickAuditEmail}
                         onChange={(e) => setQuickAuditEmail(e.target.value)}
@@ -396,9 +421,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenAudit }) => {
                   <div className="pt-2">
                     <button
                       type="submit"
-                      className="w-full py-4 px-8 rounded-xl genmax-action text-white font-bold text-sm tracking-wide uppercase hover:opacity-95 shadow-lg shadow-indigo-500/25 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                      disabled={isSubmitting}
+                      className="w-full py-4 px-8 rounded-xl genmax-action text-white font-bold text-sm tracking-wide uppercase hover:opacity-95 shadow-lg shadow-indigo-500/25 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                     >
-                      <span>Run Free Audit & Send Recommendations</span>
+                      <span>{isSubmitting ? 'Submitting audit request…' : 'Run Free Audit & Send Recommendations'}</span>
                       <ArrowRight className="w-4 h-4" />
                     </button>
                   </div>

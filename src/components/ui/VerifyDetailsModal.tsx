@@ -2,6 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { X, CheckCircle2, AlertCircle, ShieldCheck, ArrowRight, Sparkles, MessageSquare, PhoneCall } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { COMPANY_DETAILS } from '../../data/websiteContent';
+import { SubmissionHoneypot } from './SubmissionHoneypot';
+import { FORM_LIMITS, SUBMISSION_SUCCESS, isLeadEmail, isLeadPhone } from '../../config/formConfig';
+import { useFormSubmission } from '../../hooks/useFormSubmission';
 
 interface VerifyDetailsModalProps {
   isOpen: boolean;
@@ -15,125 +18,72 @@ export const VerifyDetailsModal: React.FC<VerifyDetailsModalProps> = ({
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState('');
-  const [isSuccess, setIsSuccess] = useState(false);
+  const { submit, isSubmitting, submissionError, failureCode, clearSubmissionError } = useFormSubmission('verifyDetails');
+  const [validationError, setValidationError] = useState('');
   const [clientInfo, setClientInfo] = useState<{ name: string; email: string; phone: string } | null>(null);
+  const errorMessage = validationError || submissionError;
 
-  // Clear errors when user edits fields
-  useEffect(() => {
-    if (errorMessage) {
-      setErrorMessage('');
-    }
-  }, [name, email, phone]);
+  function clearErrors() {
+    setValidationError('');
+    clearSubmissionError();
+  }
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setErrorMessage('');
+    clearErrors();
 
     const cleanName = name.trim();
     const cleanEmail = email.trim().toLowerCase();
     const cleanPhone = phone.trim();
 
     if (!cleanName) {
-      setErrorMessage('Please enter your full name.');
+      setValidationError('Please enter your full name.');
       return;
     }
 
-    if (!cleanEmail || !cleanEmail.includes('@') || !cleanEmail.includes('.')) {
-      setErrorMessage('Please provide a valid business email address.');
+    if (!isLeadEmail(cleanEmail)) {
+      setValidationError('Please provide a valid business email address.');
       return;
     }
 
-    if (!cleanPhone || cleanPhone.length < 8) {
-      setErrorMessage('Please provide your valid contact phone or WhatsApp number.');
+    if (!isLeadPhone(cleanPhone) || cleanPhone.length < 8) {
+      setValidationError('Please provide your valid contact phone or WhatsApp number.');
       return;
     }
 
-    // Client-side quick duplicate email check
-    try {
-      const existingLocal = JSON.parse(localStorage.getItem('genmax_verified_emails') || '[]');
-      if (Array.isArray(existingLocal) && existingLocal.includes(cleanEmail)) {
-        setErrorMessage('⚠️ This Email ID has already been registered! Only 1 entry is permitted per Email ID. Duplicate submissions are not accepted. (આ ઈમેલ આઈડી થી પહેલેથી નોંધણી થયેલ છે).');
-        return;
-      }
-    } catch {
-      // Continue to server verification
-    }
-
-    setIsSubmitting(true);
+    const details = { name: cleanName, email: cleanEmail, phone: cleanPhone };
+    if (!await submit(e.currentTarget, details)) return;
+    setClientInfo(details);
+    setName('');
+    setEmail('');
+    setPhone('');
 
     try {
-      const response = await fetch('/api/leads', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          name: cleanName,
-          email: cleanEmail,
-          phone: cleanPhone,
-          source: 'Website 5-Second Verification Popup',
-        }),
+      confetti({
+        particleCount: 70,
+        spread: 60,
+        origin: { y: 0.6 },
+        colors: ['#4F46E5', '#06B6D4', '#22C55E'],
       });
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        if (response.status === 409 || result.duplicate) {
-          setErrorMessage('⚠️ This Email ID has already been registered! Only 1 entry is permitted per Email ID. Duplicate submissions are not accepted. (આ ઈમેલ આઈડી થી પહેલેથી એન્ટ્રી થઈ ગયેલ છે, બીજી વાર માન્ય નથી).');
-          setIsSubmitting(false);
-          return;
-        }
-        throw new Error(result.error || 'Failed to verify details.');
-      }
-
-      // Save locally to prevent duplicate attempts from the same browser
-      try {
-        const existingLocal = JSON.parse(localStorage.getItem('genmax_verified_emails') || '[]');
-        if (Array.isArray(existingLocal) && !existingLocal.includes(cleanEmail)) {
-          existingLocal.push(cleanEmail);
-          localStorage.setItem('genmax_verified_emails', JSON.stringify(existingLocal));
-        }
-      } catch {
-        // Safe fallback
-      }
-
-      setClientInfo({ name: cleanName, email: cleanEmail, phone: cleanPhone });
-      setIsSuccess(true);
-      setIsSubmitting(false);
-
-      try {
-        confetti({
-          particleCount: 70,
-          spread: 60,
-          origin: { y: 0.6 },
-          colors: ['#4F46E5', '#06B6D4', '#22C55E'],
-        });
-      } catch {
-        // Ignore
-      }
-    } catch (err: any) {
-      console.error('Submission error:', err);
-      setErrorMessage(err?.message || 'A network error occurred. Please try again.');
-      setIsSubmitting(false);
+    } catch {
+      // The receipt is independent of the visual effect.
     }
   };
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || isSubmitting) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose]);
+  }, [isOpen, isSubmitting, onClose]);
 
   if (!isOpen) return null;
 
   return (
     <div
-      onClick={onClose}
+      onClick={isSubmitting ? undefined : onClose}
       className="fixed inset-0 z-50 grid place-items-center p-4 overflow-y-auto overflow-x-hidden bg-slate-950/60 dark:bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200"
       role="dialog"
       aria-modal="true"
@@ -151,6 +101,7 @@ export const VerifyDetailsModal: React.FC<VerifyDetailsModalProps> = ({
         {/* Close Button 'X' (Elevated z-20 above inner relative container) */}
         <button
           type="button"
+          disabled={isSubmitting}
           onClick={(e) => {
             e.stopPropagation();
             onClose();
@@ -161,7 +112,7 @@ export const VerifyDetailsModal: React.FC<VerifyDetailsModalProps> = ({
           <X className="w-4 h-4" />
         </button>
 
-        {!isSuccess ? (
+        {!clientInfo ? (
           <div className="relative z-10">
             {/* Compact Header / Brand Identity */}
             <div className="text-center pt-0.5 mb-3.5">
@@ -179,14 +130,18 @@ export const VerifyDetailsModal: React.FC<VerifyDetailsModalProps> = ({
 
             {/* Error Message Alert */}
             {errorMessage && (
-              <div className="mb-3 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-[11px] flex items-start gap-2 animate-shake">
+              <div role="alert" className="mb-3 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-[11px] flex items-start gap-2 animate-shake">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-500 dark:text-rose-400 mt-0.5" />
-                <span className="leading-snug font-medium">{errorMessage}</span>
+                <span className="leading-snug font-medium">
+                  {errorMessage}
+                  {failureCode === 'EMAIL_ALREADY_REGISTERED' && ' This email address has already been registered. Only one verification is permitted per email address.'}
+                </span>
               </div>
             )}
 
             {/* Compact Verification Form */}
-            <form onSubmit={handleSubmit} className="space-y-2.5">
+            <form onSubmit={handleSubmit} className="space-y-2.5" aria-busy={isSubmitting}>
+              <SubmissionHoneypot />
               {/* Your Name */}
               <div>
                 <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -195,9 +150,11 @@ export const VerifyDetailsModal: React.FC<VerifyDetailsModalProps> = ({
                 <input
                   type="text"
                   required
+                  disabled={isSubmitting}
+                  maxLength={FORM_LIMITS.name}
                   placeholder="e.g. Rahul Sharma"
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => { setName(e.target.value); clearErrors(); }}
                   className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500 dark:focus:border-cyan-400 focus:ring-2 focus:ring-indigo-500/20 transition-all"
                 />
               </div>
@@ -215,9 +172,11 @@ export const VerifyDetailsModal: React.FC<VerifyDetailsModalProps> = ({
                 <input
                   type="email"
                   required
+                  disabled={isSubmitting}
+                  maxLength={FORM_LIMITS.email}
                   placeholder="name@company.com"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => { setEmail(e.target.value); clearErrors(); }}
                   className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500 dark:focus:border-cyan-400 focus:ring-2 focus:ring-indigo-500/20 transition-all"
                 />
               </div>
@@ -230,9 +189,11 @@ export const VerifyDetailsModal: React.FC<VerifyDetailsModalProps> = ({
                 <input
                   type="tel"
                   required
+                  disabled={isSubmitting}
+                  maxLength={FORM_LIMITS.phone}
                   placeholder="+91 99383 07637"
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
+                  onChange={(e) => { setPhone(e.target.value); clearErrors(); }}
                   className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500 dark:focus:border-cyan-400 focus:ring-2 focus:ring-indigo-500/20 transition-all"
                 />
               </div>
@@ -245,7 +206,7 @@ export const VerifyDetailsModal: React.FC<VerifyDetailsModalProps> = ({
                   className="w-full py-2.5 px-4 rounded-xl genmax-action text-white font-bold text-xs tracking-wide uppercase hover:opacity-95 shadow-md shadow-indigo-500/25 active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   {isSubmitting ? (
-                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    <div role="status" aria-label="Submitting verification" className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                   ) : (
                     <>
                       <span>Verify &amp; Connect With Team</span>
@@ -275,8 +236,8 @@ export const VerifyDetailsModal: React.FC<VerifyDetailsModalProps> = ({
               <h3 className="text-lg font-bold font-heading text-slate-900 dark:text-white">
                 Details Verified Successfully!
               </h3>
-              <p className="text-[11.5px] text-slate-600 dark:text-slate-300 mt-1 max-w-xs mx-auto leading-snug">
-                Thank you, <strong className="text-slate-900 dark:text-white">{clientInfo?.name}</strong>. Our consulting desk will contact you within 2 business hours.
+              <p role="status" className="text-[11.5px] text-slate-600 dark:text-slate-300 mt-1 max-w-xs mx-auto leading-snug">
+                {SUBMISSION_SUCCESS}
               </p>
             </div>
 

@@ -3,57 +3,60 @@ import { COMPANY_DETAILS } from '../data/websiteContent';
 import { MapPin, Phone, Mail, Clock, MessageSquare, CheckCircle2, AlertCircle, ArrowRight, Sparkles } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { GoogleMapsSection } from '../components/maps/GoogleMapsSection';
+import { SubmissionHoneypot } from '../components/ui/SubmissionHoneypot';
+import { FORM_LIMITS, SUBMISSION_SUCCESS, isLeadEmail, isLeadPhone } from '../config/formConfig';
+import { useFormSubmission } from '../hooks/useFormSubmission';
+
+const initialForm = {
+  name: '',
+  email: '',
+  phone: '',
+  service: 'Local SEO & Google Maps 3-Pack',
+  message: '',
+};
 
 export const ContactPage: React.FC = () => {
-  const [formData, setFormData] = useState({
-    name: '',
-    email: '',
-    phone: '',
-    service: 'Comprehensive SEO & Web Redesign',
-    budget: '₹25,000 - ₹50,000',
-    message: '',
-  });
-
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [formData, setFormData] = useState(initialForm);
+  const { submit, isSubmitting, submissionError, clearSubmissionError } = useFormSubmission('contact');
   const [isSubmitted, setIsSubmitted] = useState(false);
-  const [errorMessage, setErrorMessage] = useState('');
+  const [validationError, setValidationError] = useState('');
+  const errorMessage = validationError || submissionError;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setErrorMessage('');
+    clearSubmissionError();
+    setValidationError('');
 
     if (!formData.name.trim()) {
-      setErrorMessage('Please enter your full name.');
+      setValidationError('Please enter your full name.');
       return;
     }
-    if (!formData.email.trim() || !formData.email.includes('@')) {
-      setErrorMessage('Please provide a valid email address.');
+    if (!isLeadEmail(formData.email.trim())) {
+      setValidationError('Please provide a valid email address.');
       return;
     }
-    if (!formData.phone.trim()) {
-      setErrorMessage('Please provide your contact phone or WhatsApp number.');
+    if (!isLeadPhone(formData.phone.trim())) {
+      setValidationError('Please enter a phone or WhatsApp number with 7 to 15 digits.');
       return;
     }
     if (!formData.message.trim()) {
-      setErrorMessage('Please describe your project goals or requirements.');
+      setValidationError('Please describe your project goals or requirements.');
       return;
     }
 
-    setIsSubmitting(true);
-    setTimeout(() => {
-      setIsSubmitting(false);
-      setIsSubmitted(true);
-      try {
-        confetti({
-          particleCount: 75,
-          spread: 60,
-          origin: { y: 0.6 },
-          colors: ['#6366F1', '#22D3EE', '#A78BFA'],
-        });
-      } catch {
-        // Fallback safely
-      }
-    }, 850);
+    if (!await submit(e.currentTarget, formData)) return;
+    setFormData(initialForm);
+    setIsSubmitted(true);
+    try {
+      confetti({
+        particleCount: 75,
+        spread: 60,
+        origin: { y: 0.6 },
+        colors: ['#6366F1', '#22D3EE', '#A78BFA'],
+      });
+    } catch {
+      // The receipt is independent of the visual effect.
+    }
   };
 
   return (
@@ -92,8 +95,8 @@ export const ContactPage: React.FC = () => {
                     <h2 className="text-2xl font-bold font-heading text-slate-900 dark:text-white">
                       Inquiry Dispatched Successfully
                     </h2>
-                    <p className="text-sm text-slate-600 dark:text-slate-300 max-w-md mx-auto leading-relaxed">
-                      Thank you, <strong className="text-slate-900 dark:text-white">{formData.name}</strong>. Our senior technical team in Noida has logged your inquiry. We will review your requirements and respond at <strong className="text-indigo-600 dark:text-cyan-400">{formData.email}</strong> within 2 business hours.
+                    <p role="status" className="text-sm text-slate-600 dark:text-slate-300 max-w-md mx-auto leading-relaxed">
+                      {SUBMISSION_SUCCESS}
                     </p>
                     <div className="pt-4">
                       <button
@@ -114,13 +117,14 @@ export const ContactPage: React.FC = () => {
                     </p>
 
                     {errorMessage && (
-                      <div className="mb-6 p-3 rounded-lg bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs flex items-center gap-2">
+                      <div role="alert" className="mb-6 p-3 rounded-lg bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs flex items-center gap-2">
                         <AlertCircle className="w-4 h-4 shrink-0" />
                         <span>{errorMessage}</span>
                       </div>
                     )}
 
-                    <form onSubmit={handleSubmit} className="space-y-4">
+                    <form onSubmit={handleSubmit} className="space-y-4" aria-busy={isSubmitting}>
+                      <SubmissionHoneypot />
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
                           <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
@@ -129,6 +133,8 @@ export const ContactPage: React.FC = () => {
                           <input
                             type="text"
                             required
+                            disabled={isSubmitting}
+                            maxLength={FORM_LIMITS.name}
                             placeholder="John Doe"
                             value={formData.name}
                             onChange={(e) => setFormData({ ...formData, name: e.target.value })}
@@ -142,6 +148,8 @@ export const ContactPage: React.FC = () => {
                           <input
                             type="email"
                             required
+                            disabled={isSubmitting}
+                            maxLength={FORM_LIMITS.email}
                             placeholder="john@example.com"
                             value={formData.email}
                             onChange={(e) => setFormData({ ...formData, email: e.target.value })}
@@ -158,6 +166,8 @@ export const ContactPage: React.FC = () => {
                           <input
                             type="tel"
                             required
+                            disabled={isSubmitting}
+                            maxLength={FORM_LIMITS.phone}
                             placeholder="+91 99383 07637"
                             value={formData.phone}
                             onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
@@ -169,6 +179,7 @@ export const ContactPage: React.FC = () => {
                             Primary Service Focus
                           </label>
                           <select
+                            disabled={isSubmitting}
                             value={formData.service}
                             onChange={(e) => setFormData({ ...formData, service: e.target.value })}
                             className="w-full px-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 dark:focus:border-cyan-400 transition-colors"
@@ -190,6 +201,8 @@ export const ContactPage: React.FC = () => {
                         </label>
                         <textarea
                           required
+                          disabled={isSubmitting}
+                          maxLength={FORM_LIMITS.message}
                           rows={4}
                           placeholder="Tell us about your current website, ranking goals, target market, or specific software requirements..."
                           value={formData.message}
@@ -205,7 +218,7 @@ export const ContactPage: React.FC = () => {
                           className="w-full py-4 px-6 rounded-xl genmax-action text-white font-bold text-sm tracking-wide uppercase hover:opacity-95 shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
                         >
                           {isSubmitting ? (
-                            <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                            <div role="status" aria-label="Submitting inquiry" className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                           ) : (
                             <>
                               <span>Submit Project Inquiry</span>

@@ -72,6 +72,7 @@ function AppLayout() {
 
   const [isAuditModalOpen, setIsAuditModalOpen] = useState(false);
   const [auditDefaultService, setAuditDefaultService] = useState('Free Comprehensive SEO & Website Audit');
+  const [auditPlanId, setAuditPlanId] = useState('');
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
   const [isVerifyModalOpen, setIsVerifyModalOpen] = useState(false);
 
@@ -91,10 +92,11 @@ function AppLayout() {
     return () => clearTimeout(timer);
   }, [isStandaloneProjectRoute]);
 
-  const handleOpenAudit = (serviceName?: string) => {
+  const handleOpenAudit = (serviceName?: string, planId = '') => {
     if (serviceName) {
       setAuditDefaultService(serviceName);
     }
+    setAuditPlanId(planId);
     setIsAuditModalOpen(true);
   };
 
@@ -203,8 +205,8 @@ function AppLayout() {
                 <Route path="/showcase/aether-fleet/track" element={<AetherCustomerPortalPage />} />
                 <Route path="/showcase/aether-fleet/track/:trackingCode" element={<AetherCustomerPortalPage />} />
 
-                <Route path="/solutions-and-plans" element={<PricingPage onOpenAudit={() => handleOpenAudit()} />} />
-                <Route path="/pricing" element={<PricingPage onOpenAudit={() => handleOpenAudit()} />} />
+                <Route path="/solutions-and-plans" element={<PricingPage onOpenAudit={(planId) => handleOpenAudit(undefined, planId)} />} />
+                <Route path="/pricing" element={<PricingPage onOpenAudit={(planId) => handleOpenAudit(undefined, planId)} />} />
                 <Route path="/blog" element={<BlogPage />} />
                 <Route path="/blog/:slug" element={<BlogPostPage onOpenAudit={() => handleOpenAudit()} />} />
                 <Route path="/contact" element={<ContactPage />} />
@@ -244,6 +246,7 @@ function AppLayout() {
           isOpen={isAuditModalOpen}
           onClose={() => setIsAuditModalOpen(false)}
           defaultService={auditDefaultService}
+          planId={auditPlanId}
         />
       </div>
     </>

@@ -4,7 +4,7 @@ import { CheckCircle2, ShieldCheck, Zap, Sparkles, HelpCircle, ArrowRight } from
 import { WebsitePricingConfigurator } from '../components/pricing/WebsitePricingConfigurator';
 
 interface PricingPageProps {
-  onOpenAudit: () => void;
+  onOpenAudit: (planId?: string) => void;
 }
 
 export const PricingPage: React.FC<PricingPageProps> = ({ onOpenAudit }) => {
@@ -88,7 +88,7 @@ export const PricingPage: React.FC<PricingPageProps> = ({ onOpenAudit }) => {
                 </div>
 
                 <button
-                  onClick={onOpenAudit}
+                  onClick={() => onOpenAudit(plan.id)}
                   className={`w-full py-3.5 px-6 rounded-xl font-semibold text-xs tracking-wider uppercase transition-all cursor-pointer ${
                     plan.popular
                       ? 'genmax-action text-white hover:opacity-95 shadow-md'
@@ -183,7 +183,7 @@ export const PricingPage: React.FC<PricingPageProps> = ({ onOpenAudit }) => {
             Our technology directors are happy to review your custom requirements and prepare a detailed, itemized statement of work.
           </p>
           <button
-            onClick={onOpenAudit}
+            onClick={() => onOpenAudit()}
             className="px-8 py-3.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 text-white font-semibold text-xs tracking-wider uppercase hover:opacity-95 shadow-md transition-all cursor-pointer"
           >
             Schedule Free Strategy Discussion
